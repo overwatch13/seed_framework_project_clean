@@ -1,0 +1,38 @@
+# WAMP Virtual Host Configuration for seed.com
+# Add this to your Apache httpd-vhosts.conf file or create a new .conf file in Apache's sites-available
+
+<VirtualHost *:80>
+    ServerName localhost.seed.com
+    ServerAlias seed.com www.seed.com
+    DocumentRoot "c:/wamp64/www/seed_framework_project_clean/public"
+    
+    <Directory "c:/wamp64/www/seed_framework_project_clean/public">
+        AllowOverride All
+        Require all granted
+        DirectoryIndex index.php
+    </Directory>
+    
+    # Logging (optional)
+    ErrorLog "c:/wamp64/logs/seed_error.log"
+    CustomLog "c:/wamp64/logs/seed_access.log" common
+</VirtualHost>
+
+# If you want to use HTTPS (optional)
+<VirtualHost *:443>
+    ServerName localhost.seed.com
+    ServerAlias seed.com www.seed.com
+    DocumentRoot "c:/wamp64/www/seed_framework_project_clean/public"
+    
+    SSLEngine on
+    SSLCertificateFile "path/to/certificate.crt"
+    SSLCertificateKeyFile "path/to/private.key"
+    
+    <Directory "c:/wamp64/www/seed_framework_project_clean/public">
+        AllowOverride All
+        Require all granted
+        DirectoryIndex index.php
+    </Directory>
+    
+    ErrorLog "c:/wamp64/logs/seed_ssl_error.log"
+    CustomLog "c:/wamp64/logs/seed_ssl_access.log" common
+</VirtualHost>

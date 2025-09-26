@@ -1,0 +1,5 @@
+# Application logs directory
+# This directory stores application log files
+# Make sure this directory is writable by the web server
+
+# Example: chmod 755 logs

@@ -1,0 +1,282 @@
+#!/usr/bin/env php
+<?php
+/**
+ * Console Application
+ * 
+ * Command-line interface for the PHP MVC Framework.
+ * 
+ * Usage:
+ *   php console <command> [arguments] [options]
+ *   
+ * Available commands:
+ *   cache:clear          Clear the application cache
+ *   make:controller      Create a new controller
+ *   migrate:status       Show migration status
+ *   migrate:run          Run pending migrations
+ *   migrate:rollback     Rollback last migration batch
+ *   migrate:create       Create new migration
+ *   db:seed              Run database seeders
+ */
+
+// Load dependencies
+require_once __DIR__ . '/config/env.php';
+
+// Register autoloader - Support both Composer and custom autoloader
+if (file_exists(__DIR__ . '/vendor/autoload.php')) {
+    require_once __DIR__ . '/vendor/autoload.php';
+} else {
+    require_once __DIR__ . '/core/Autoloader.php';
+    App\Core\Autoloader::register();
+    App\Core\Autoloader::addNamespace('App\\', __DIR__ . '/app/');
+    App\Core\Autoloader::addNamespace('App\\Core\\', __DIR__ . '/core/');
+    App\Core\Autoloader::addNamespace('App\\Database\\', __DIR__ . '/database/');
+}
+
+use App\Commands\Command;
+use App\Commands\CacheClearCommand;
+use App\Commands\MakeControllerCommand;
+use App\Core\Database;
+use App\Database\MigrationManager;
+
+// Initialize database for migration commands
+Database::init([
+    'host' => $_ENV['DB_HOST'],
+    'port' => (int)$_ENV['DB_PORT'],
+    'database' => $_ENV['DB_DATABASE'],
+    'username' => $_ENV['DB_USERNAME'],
+    'password' => $_ENV['DB_PASSWORD'],
+    'charset' => $_ENV['DB_CHARSET'] ?? 'utf8mb4',
+    'options' => [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]
+]);
+
+/**
+ * Console Application Class
+ */
+class Console
+{
+    private array $commands = [];
+
+    public function __construct()
+    {
+        $this->registerCommands();
+    }
+
+    private function registerCommands(): void
+    {
+        $this->commands = [
+            'cache:clear' => new CacheClearCommand(),
+            'make:controller' => new MakeControllerCommand(),
+            'migrate:status' => new MigrateStatusCommand(),
+            'migrate:run' => new MigrateRunCommand(),
+            'migrate:rollback' => new MigrateRollbackCommand(),
+            'migrate:create' => new MigrateCreateCommand(),
+            'db:seed' => new DbSeedCommand(),
+        ];
+    }
+
+    public function run(array $argv): int
+    {
+        $command = $argv[1] ?? '';
+        $args = array_slice($argv, 2);
+
+        if (empty($command) || $command === 'help' || $command === '-h' || $command === '--help') {
+            $this->showHelp();
+            return 0;
+        }
+
+        if (!isset($this->commands[$command])) {
+            $this->output("Unknown command: $command", 'red');
+            $this->showHelp();
+            return 1;
+        }
+
+        try {
+            return $this->commands[$command]->handle($args);
+        } catch (\Throwable $e) {
+            $this->output("Error: " . $e->getMessage(), 'red');
+            return 1;
+        }
+    }
+
+    private function showHelp(): void
+    {
+        echo "\n";
+        echo "\033[33mPHP MVC Framework - Console\033[0m\n";
+        echo "\n";
+        echo "Usage:\n";
+        echo "  php console <command> [arguments]\n";
+        echo "\n";
+        echo "Available commands:\n";
+
+        foreach ($this->commands as $name => $command) {
+            $description = $command->getDescription();
+            echo sprintf("  \033[32m%-20s\033[0m %s\n", $name, $description);
+        }
+
+        echo "\n";
+        echo "For help with a specific command:\n";
+        echo "  php console <command> --help\n";
+        echo "\n";
+    }
+
+    private function output(string $message, string $color = null): void
+    {
+        $colors = [
+            'red' => "\033[31m",
+            'green' => "\033[32m",
+            'yellow' => "\033[33m",
+            'blue' => "\033[34m",
+        ];
+
+        $reset = "\033[0m";
+
+        if ($color && isset($colors[$color])) {
+            echo $colors[$color] . $message . $reset . PHP_EOL;
+        } else {
+            echo $message . PHP_EOL;
+        }
+    }
+}
+
+// Migration Commands (inline for simplicity)
+class MigrateStatusCommand extends Command
+{
+    protected string $name = 'migrate:status';
+    protected string $description = 'Show migration status';
+
+    public function handle(array $args = []): int
+    {
+        $manager = new MigrationManager();
+        $migrations = $manager->getMigrationStatus();
+        
+        if (empty($migrations)) {
+            $this->info('No migrations found.');
+            return 0;
+        }
+
+        $this->output('Migration Status:', 'yellow');
+        $this->output('');
+
+        foreach ($migrations as $migration) {
+            $status = $migration['executed'] ? 'Executed' : 'Pending';
+            $color = $migration['executed'] ? 'green' : 'yellow';
+            $batch = $migration['batch'] ?? '-';
+            
+            $this->output(sprintf('  %-50s [%s] Batch: %s', $migration['name'], $status, $batch), $color);
+        }
+
+        $this->output('');
+        $this->info('Total: ' . count($migrations) . ' migrations');
+        return 0;
+    }
+}
+
+class MigrateRunCommand extends Command
+{
+    protected string $name = 'migrate:run';
+    protected string $description = 'Run pending migrations';
+
+    public function handle(array $args = []): int
+    {
+        $this->info('Running migrations...');
+        $manager = new MigrationManager();
+        
+        ob_start();
+        $result = $manager->runMigrations();
+        $output = ob_get_clean();
+        
+        echo $output;
+        
+        if ($result) {
+            $this->success('Migrations completed successfully!');
+            return 0;
+        } else {
+            $this->info('No pending migrations to run.');
+            return 0;
+        }
+    }
+}
+
+class MigrateRollbackCommand extends Command
+{
+    protected string $name = 'migrate:rollback';
+    protected string $description = 'Rollback last migration batch';
+
+    public function handle(array $args = []): int
+    {
+        if (!$this->confirm('Are you sure you want to rollback the last migration batch?')) {
+            $this->info('Rollback cancelled.');
+            return 0;
+        }
+
+        $this->info('Rolling back migrations...');
+        $manager = new MigrationManager();
+        
+        ob_start();
+        $result = $manager->rollbackLastBatch();
+        $output = ob_get_clean();
+        
+        echo $output;
+        
+        if ($result) {
+            $this->success('Rollback completed successfully!');
+            return 0;
+        } else {
+            $this->info('No migrations to rollback.');
+            return 0;
+        }
+    }
+}
+
+class MigrateCreateCommand extends Command
+{
+    protected string $name = 'migrate:create';
+    protected string $description = 'Create a new migration';
+
+    public function handle(array $args = []): int
+    {
+        $migrationName = $args[0] ?? $this->ask('Enter migration name (e.g., create_users_table)');
+        
+        if (empty($migrationName)) {
+            $this->error('Migration name is required');
+            return 1;
+        }
+
+        $manager = new MigrationManager();
+        $filename = $manager->createMigration($migrationName);
+        
+        $this->success("Migration created: $filename");
+        $this->info("Edit the migration file to add your schema changes.");
+        
+        return 0;
+    }
+}
+
+class DbSeedCommand extends Command
+{
+    protected string $name = 'db:seed';
+    protected string $description = 'Run database seeders';
+
+    public function handle(array $args = []): int
+    {
+        $this->info('Running database seeders...');
+        $manager = new MigrationManager();
+        
+        ob_start();
+        $manager->runSeeders();
+        $output = ob_get_clean();
+        
+        echo $output;
+        
+        $this->success('Seeders completed successfully!');
+        return 0;
+    }
+}
+
+// Run the console application
+$console = new Console();
+exit($console->run($argv));

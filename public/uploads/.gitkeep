@@ -1,0 +1,5 @@
+# Placeholder file to keep uploads directory in git
+# This directory is used for user file uploads
+# Make sure this directory is writable by the web server
+
+# Example: chmod 755 public/uploads
